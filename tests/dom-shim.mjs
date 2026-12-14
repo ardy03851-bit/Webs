@@ -79,6 +79,18 @@ export class ShimEl {
     this.scrollTop = 0;
   }
 
+  get innerHTML() {
+    return this._html || '';
+  }
+
+  set innerHTML(v) {
+    if (v && typeof v === 'object') {
+      throw new TypeError('innerHTML received a node; a browser would print "[object ' + (v.tagName || 'Object') + ']"');
+    }
+    this._html = String(v);
+    if (v === '') this.children = [];
+  }
+
   get className() {
     return this._className;
   }
@@ -116,6 +128,9 @@ export class ShimEl {
     if (!node) return node;
     node.parentNode = this;
     this.children.push(node);
+    // a real document resolves getElementById for elements built in script too
+    const doc = this.ownerDocument;
+    if (node.id && doc && doc.register) doc.register(node.id, node);
     return node;
   }
 
@@ -316,8 +331,10 @@ export function installDom(FakeCanvas) {
       return t;
     },
     getElementById(id) {
+      // script-created elements resolve first (a browser registers them on insert)
+      if (registry.has(id)) return registry.get(id);
       if (!ids.has(id)) return null;
-      if (!registry.has(id)) {
+      {
         const meta = ids.get(id);
         const el = doc.createElement(meta.tag);
         el.id = id;
@@ -349,6 +366,8 @@ export function installDom(FakeCanvas) {
     },
   };
   doc.body = new ShimEl('body', doc);
+  doc.documentElement = new ShimEl('html', doc);
+  doc.documentElement.classList.add('js');
 
   const frames = [];
   defProp('document', doc);
@@ -367,6 +386,12 @@ export function installDom(FakeCanvas) {
     devicePixelRatio: 2,
     innerWidth: 1280,
     innerHeight: 800,
+    matchMedia: (q) => ({
+      matches: /pointer:\s*fine/.test(q) ? false : false,
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
   });
   defProp('navigator', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15', maxTouchPoints: 10, deviceMemory: 8 });
   globalThis.requestAnimationFrame = (fn) => {

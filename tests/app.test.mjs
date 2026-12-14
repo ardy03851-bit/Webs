@@ -69,6 +69,17 @@ test('boot: no missing element ids were referenced', () => {
   }
 });
 
+test('first run on a tablet: the app is usable with a finger, and publishes its profile', () => {
+  // nothing has been drawn yet, so no Pencil has been seen
+  const root = globalThis.document.documentElement;
+  assert.equal(studio.inputMode, 'touch', 'the shim reports an iPad-class touch device');
+  assert.equal(root.dataset.input, 'touch', 'CSS must be able to see the input class');
+  assert.equal(root.dataset.size, 'roomy', '1280x800 is a roomy viewport');
+  assert.equal(studio.pref('pencilSeen'), null, 'a fresh install has never seen a pencil');
+  assert.equal(studio.capture.allowFingerDraw, true, 'a tablet must be able to draw before the pencil is found');
+  assert.equal(globalThis.document.getElementById('toolFinger').classList.contains('is-on'), true);
+});
+
 test('drawing: pencil samples reach the layer through the engine', () => {
   const before = layerPixels();
   drawThroughHandlers();
@@ -297,4 +308,118 @@ test('destroy: an unused document releases every surface', () => {
   assert.equal(doomed.history.length, 0, 'history must be dropped');
   assert.equal(doomed.scratch.width, 1, 'backing stores must be released');
   assert.equal(doomed.beginStroke({ brush: studio.brush, color: studio.color }), null, 'a dead document refuses strokes');
+});
+
+test('palm rejection: the first real pencil stroke hands fingers over to navigation', () => {
+  studio.capture.allowFingerDraw = true;
+  if (!studio._prefs) studio._prefs = {};
+  studio._prefs.pencilSeen = false;
+  drawThroughHandlers(strokeSamples(8));
+  assert.equal(studio.pref('pencilSeen'), true, 'the pencil must be remembered');
+  assert.equal(studio.capture.allowFingerDraw, false, 'a pencil means palm rejection');
+  assert.equal(globalThis.document.getElementById('toolFinger').classList.contains('is-on'), false);
+  // and only once: a second pencil stroke must not nag again
+  const before = globalThis.document.getElementById('toast').textContent;
+  drawThroughHandlers(strokeSamples(8));
+  assert.equal(globalThis.document.getElementById('toast').textContent, before, 'pencil detection must not repeat');
+});
+
+test('a blocked finger is explained instead of doing nothing', () => {
+  studio._blockedAt = 0;
+  studio.explainBlocked('finger', { pointerType: 'touch' });
+  const toast = globalThis.document.getElementById('toast');
+  assert.ok(toast.classList.contains('is-shown'), 'the toast should be visible');
+  assert.match(toast.textContent, /draw-with-finger/);
+  // throttled, because a palm rest must not spam
+  const text = toast.textContent;
+  studio.explainBlocked('finger', { pointerType: 'touch' });
+  assert.equal(toast.textContent, text);
+});
+
+test('cursor: the pointer stays visible until something replaces it', () => {
+  const stage = globalThis.document.getElementById('stage');
+  studio.setTool('brush');
+  studio.lastPointerType = null;
+  studio.cursorWant = null;
+  studio.syncCursor();
+  assert.equal(stage.style.cursor, 'crosshair', 'no hover sample yet, so keep a visible cursor');
+  studio.lastPointerType = 'mouse';
+  studio.syncCursor();
+  assert.equal(stage.style.cursor, 'none', 'the overlay draws the tip for a hovering mouse');
+  studio.lastPointerType = 'pen';
+  studio.cursorWant = null;
+  studio.syncCursor();
+  assert.equal(stage.style.cursor, 'none');
+  studio.lastPointerType = null;
+  studio.cursorWant = null;
+  studio.setTool('pick');
+  assert.equal(stage.style.cursor, 'crosshair', 'the picker always keeps a crosshair');
+  studio.setTool('brush');
+});
+
+test('the tuner sheet can always be dismissed', () => {
+  const wrap = globalThis.document.getElementById('tunerWrap');
+  globalThis.document.getElementById('btnTuner').click();
+  assert.ok(wrap.classList.contains('is-open'), 'the toolbar button opens the panel');
+  globalThis.document.getElementById('tunerGrab').click();
+  assert.equal(wrap.classList.contains('is-open'), false, 'the grab handle must close it again');
+});
+
+test('density: a small window drops to a compact scale', () => {
+  const root = globalThis.document.documentElement;
+  globalThis.window.innerWidth = 430;
+  globalThis.window.innerHeight = 620;
+  assert.equal(studio.applyDensity(), true, 'crossing a breakpoint must report a change');
+  assert.equal(root.dataset.size, 'tiny');
+  assert.equal(studio.applyDensity(), false, 'an unchanged bucket must not churn the DOM');
+  globalThis.window.innerWidth = 1280;
+  globalThis.window.innerHeight = 800;
+  assert.equal(studio.applyDensity(), true);
+  assert.equal(root.dataset.size, 'roomy');
+});
+
+test('diagnostics: the app can describe its own state', () => {
+  const report = studio.debug();
+  assert.equal(typeof report, 'string');
+  assert.match(report, /input (mouse|touch)/);
+  assert.match(report, /density (roomy|compact|tiny)/);
+  assert.match(report, /tool (brush|eraser|pick)/);
+  assert.match(report, /boot ok/, 'the booted studio should report a clean start');
+  assert.match(report, /doc \d+x\d+/);
+});
+
+test('icons are sized in the markup, not left to the default 300x150 svg box', async () => {
+  const { svg, icon } = await import('../js/ui/dom.js');
+  const raw = svg('<path d="M4 4h4v4H4Z" />');
+  assert.match(raw, /width="20"/, 'an unsized inline svg falls back to 300x150 in a browser');
+  assert.match(raw, /height="20"/);
+  assert.match(raw, /viewBox="0 0 24 24"/);
+  const markup = icon('undo');
+  assert.equal(typeof markup, 'string', 'icon() is used as innerHTML, so it has to be markup');
+  assert.match(markup, /^<span class="ico">/, 'icons keep their sizing wrapper');
+  assert.match(markup, /width="20"/);
+  assert.ok(!markup.includes('[object'), 'icon() must never stringify a node');
+  assert.match(icon('eye', { size: 16 }), /width="16"/, 'per-call size must be honoured');
+  // every chrome button got real markup
+  for (const id of ['btnUndo', 'btnRedo', 'btnSave', 'btnTuner', 'toolBrush', 'toolFinger', 'sheetClose', 'symClose']) {
+    const holder = globalThis.document.getElementById(id).innerHTML;
+    assert.equal(typeof holder, 'string', `${id} innerHTML is not markup`);
+    assert.match(holder, /<svg[^>]*width="20"/, `${id} has no sized icon`);
+    assert.ok(!holder.includes('[object'), `${id} rendered a stringified node`);
+  }
+});
+
+test('a failed boot clears the splash instead of covering the screen forever', () => {
+  const boot = globalThis.document.getElementById('boot');
+  const previousDisplay = boot.style.display;
+  studio.reportError(new Error('synthetic failure'));
+  assert.equal(boot.style.display, 'none', 'the splash must stop blocking input');
+  const card = globalThis.document.getElementById('bootError');
+  assert.ok(card, 'an error card should be created');
+  assert.match(card.innerHTML, /synthetic failure/);
+  assert.equal(studio.bootError.message, 'synthetic failure');
+  // and the app must be able to recover its reported state afterwards
+  studio.bootError = undefined;
+  boot.style.display = previousDisplay;
+  card.innerHTML = '';
 });

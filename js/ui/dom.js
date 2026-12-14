@@ -55,8 +55,13 @@ export const ICONS = {
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v5h-5"/>',
 };
 
-export function icon(name, opts) {
-  return el('span', { class: 'ico', html: svg(ICONS[name] || ICONS.target, opts) });
+/**
+ * Markup for an inline icon. This must stay a *string*: it is used both as
+ * `node.innerHTML = icon(...)` and inside template literals, and assigning an
+ * element to innerHTML makes the browser print "[object HTMLSpanElement]".
+ */
+export function icon(name, opts = {}) {
+  return `<span class="ico">${svg(ICONS[name] || ICONS.target, opts)}</span>`;
 }
 
 export function iconBtn(name, { title, act, cls = '', onClick, pressed } = {}) {

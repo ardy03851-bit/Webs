@@ -98,7 +98,22 @@ is solved down from a per-device pixel budget until it fits (`pixelBudget()` in
 
 ---
 
-## Input rules that matter on a tablet
+## Input rules
+
+The app reads the device on boot and publishes it as `html[data-input]`
+(`touch` | `mouse`) plus a viewport bucket in `html[data-size]`
+(`tiny` | `compact` | `roomy`), and the stylesheet ships a density profile for
+each — thumb-sized targets on a tablet, visibly tighter chrome for a mouse and a
+narrow window.
+
+- **Touch** — finger drawing is enabled on first run (so the app is never dead on
+  arrival) and the moment a real Apple Pencil is seen it switches itself off for
+  palm rejection, once, with a toast. Both are reversible from the dock.
+- **Mouse / trackpad** — left-drag paints with pressure derived from speed,
+  right- or middle-drag pans, scroll pans, `⌘`/Ctrl-scroll zooms at the cursor, and
+  the system cursor only disappears while a pointer is hovering the stage (the
+  overlay draws a live tip outline in its place).
+
 
 - `pointerType === 'pen'` always paints. Touch paints only when *Finger draw* is on,
   so palm touches can never mark the canvas.
@@ -167,8 +182,13 @@ real `index.html`, so a typo'd element id fails a test instead of failing silent
   remove pixels, history must undo/redo, blend and opacity must survive commit.
 - `app.test.mjs` — boots `js/app.js` for real and drives it: pencil samples reach a
   layer, held strokes tick, tuner/dock/rail/layer/symmetry controls write state,
-  undo/redo, export, prefs round-trip through `localStorage`, new sheet.
-- `pointer.test.mjs` — the tablet rules above, asserted on synthetic pointer events.
+  undo/redo, export, prefs round-trip through `localStorage`, new sheet, palm
+  rejection learning, icon markup, and the boot-failure path.
+- `pointer.test.mjs` — the tablet and mouse rules above, on synthetic pointer events.
+- `css.test.mjs` — the contract the shim cannot execute: the stylesheet parses, every
+  class the app renders has a rule, every `is-*` state it toggles has a visual
+  consequence, decorative overlays are `pointer-events: none`, and density profiles
+  win the cascade against the no-JS fallback.
 
 ## Deliberate limits
 

@@ -83,15 +83,95 @@ class Studio {
     this.fit(true);
     requestAnimationFrame((t) => this.loop(t));
     setTimeout(() => $('boot').classList.add('is-done'), 120);
+    this.hintCopy();
     if (!this.pref('hintDone')) $('hint').classList.remove('is-gone');
     else $('hint').classList.add('is-gone');
   }
 
   detect() {
     this.dpr = clamp(window.devicePixelRatio || 2, 1, 2.6);
-    this.isIPad = /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !/Mobi/.test(navigator.userAgent));
-    this.hasPencil = navigator.maxTouchPoints > 0;
+    this.maxTouch = navigator.maxTouchPoints || 0;
+    this.hasTouch = this.maxTouch > 0;
+    this.isIPad = /iPad/.test(navigator.userAgent) || (this.maxTouch > 1 && !/Mobi/.test(navigator.userAgent));
+    this.hasPencil = this.hasTouch;
     this.budget = pixelBudget();
+    // a fine pointer with no touch at all means this is a desktop browser: the
+    // tablet target sizes are wrong there, and the stylesheet needs to know
+    const fine = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: fine)').matches : !this.hasTouch;
+    this.inputMode = this.hasTouch ? 'touch' : fine ? 'mouse' : 'touch';
+    this.applyProfile();
+  }
+
+  /** Publishes the input + viewport profile as attributes so CSS can react. */
+  /* Tell the user what their own input device does — generic tablet copy is
+     how a desktop visitor concludes that nothing works. */
+  hintCopy() {
+    const title = $('hintTitle');
+    const body = $('hintBody');
+    if (!title || !body) return;
+    if (this.inputMode === 'mouse') {
+      title.textContent = 'Drag to paint. Scroll to pan, ⌘-scroll to zoom.';
+      body.textContent = 'Right-drag pans · [ and ] resize the tip · every slider on the right is live · ⌘Z undoes';
+    } else {
+      title.textContent = this.capture && this.capture.allowFingerDraw
+        ? 'Finger or Pencil draws. Two fingers pan and pinch.'
+        : 'Pencil draws. Two fingers pan and pinch.';
+      body.textContent = 'Tip tilt flattens the mark · the dock toggles finger drawing · everything in the side panel is live while you paint';
+    }
+  }
+
+  applyProfile() {
+    this.applyDensity();
+    const root = document.documentElement;
+    if (root && root.dataset) {
+      root.dataset.input = this.inputMode;
+      if (this.hasTouch) root.classList.add('has-touch');
+    }
+  }
+
+  /** 'tiny' | 'compact' | 'roomy' — drives every target size in the stylesheet. */
+  /** One-line summary of everything that could make input appear dead. */
+  /* A splash screen that never clears is indistinguishable from a hung app, so the
+     failure path removes the blocker and reports from the edge of the screen. */
+  reportError(err) {
+    this.bootError = err;
+    console.error('[pigment] boot failed', err);
+    const boot = $('boot');
+    if (boot) boot.style.display = 'none';
+    const raw = String((err && err.message) || err || 'unknown error');
+    const msg = raw.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    let card = this._errorCard;
+    if (!card) {
+      card = el('div', { id: 'bootError', class: 'boot-error' });
+      document.body.appendChild(card);
+      this._errorCard = card;
+    }
+    card.innerHTML = `<b>Pigment could not start</b><span>${msg}</span>` +
+      `<small>window.pigment.debug() prints the state</small>`;
+  }
+
+  debug() {
+    const lines = [
+      `input ${this.inputMode} · density ${this.density || '?'} · dpr ${this.dpr}`,
+      `viewport ${Math.round(window.innerWidth)}x${Math.round(window.innerHeight)} · stage ${Math.round((this.stageCss || {}).w || 0)}x${Math.round((this.stageCss || {}).h || 0)}`,
+      `canvas ${this.display.width}x${this.display.height} @ ${this.docScale.toFixed(2)}x · doc ${this.doc.width}x${this.doc.height}`,
+      `tool ${this.tool} · brush ${this.brush.id} · layers ${this.doc.layers.length} active ${this.doc.active}`,
+      `fingerDraw ${this.capture ? this.capture.allowFingerDraw : '-'} · pencilSeen ${!!this.pref('pencilSeen')} · hint ${$('hint').classList.contains('is-gone') ? 'closed' : 'open'}`,
+      `boot ${this.bootError ? 'FAILED: ' + this.bootError.message : 'ok'}`,
+    ];
+    return lines.join('\n');
+  }
+
+  applyDensity() {
+    const w = window.innerWidth || 1024;
+    const h = window.innerHeight || 768;
+    const short = Math.min(w, h);
+    const size = short < 540 ? 'tiny' : short < 720 ? 'compact' : 'roomy';
+    if (size === this.density) return false;
+    this.density = size;
+    const root = document.documentElement;
+    if (root && root.dataset) root.dataset.size = size;
+    return true;
   }
 
   buildDocument() {
@@ -141,6 +221,7 @@ class Studio {
     $('btnMirror').onclick = () => this.openSym();
     $('btnLayers').onclick = () => this.showTab('stack', true);
     $('btnTuner').onclick = () => $('tunerWrap').classList.toggle('is-open');
+    $('tunerGrab').onclick = () => $('tunerWrap').classList.remove('is-open');
     $('toolBrush').onclick = () => this.setTool('brush');
     $('toolEraser').onclick = () => this.setTool('eraser');
     $('toolPick').onclick = () => this.setTool('pick');
@@ -468,7 +549,7 @@ class Studio {
       const node = $(`tool${n}`);
       node.classList.toggle('is-on', n.toLowerCase() === tool);
     });
-    this.stage.style.cursor = tool === 'pick' ? 'crosshair' : 'none';
+    this.syncCursor();
     this.tuner.sync(this.brush);
     this.syncDock();
     if (notify) {
@@ -476,6 +557,18 @@ class Studio {
       this.persist();
     }
     this.overlayDirty = true;
+  }
+
+  syncCursor() {
+    // the overlay paints a live tip outline while a pen or mouse hovers, so the
+    // system cursor is only hidden when something actually replaces it — hiding
+    // it unconditionally leaves desktop users staring at nothing
+    const tip = this.lastPointerType === 'pen' || this.lastPointerType === 'mouse';
+    const want = this.tool === 'pick' ? 'crosshair' : tip ? 'none' : 'crosshair';
+    if (this.cursorWant !== want) {
+      this.cursorWant = want;
+      this.stage.style.cursor = want;
+    }
   }
 
   toggleFingerDraw() {
@@ -531,9 +624,10 @@ class Studio {
     const ro = new ResizeObserver(() => {
       this.resizeCanvases();
       this.clampView();
+      if (this.applyDensity()) this.markBase();
     });
     ro.observe(this.stage);
-    window.addEventListener('orientationchange', () => setTimeout(() => { this.resizeCanvases(); this.clampView(); }, 220));
+    window.addEventListener('orientationchange', () => setTimeout(() => { this.applyDensity(); this.resizeCanvases(); this.clampView(); }, 220));
   }
 
   fit(center = false) {
@@ -788,9 +882,12 @@ class Studio {
         },
         onEnd: (s) => this.endStroke(s),
         onHover: (s) => {
-          this.hover = s ? { x: s.x, y: s.y } : null;
+          this.hover = s ? { x: s.x, y: s.y, type: s.type } : null;
+          this.lastPointerType = s ? s.type : null;
           this.overlayDirty = true;
+          this.syncCursor();
         },
+        onBlocked: (why, e) => this.explainBlocked(why, e),
         onTick: () => {
           if (this.doc.stroke) this.dirty = true;
         },
@@ -804,9 +901,37 @@ class Studio {
         },
       },
     });
-    this.capture.allowFingerDraw = !!this.pref('fingerDraw');
+    // First run on a tablet has to be able to draw with a finger, otherwise the
+    // app looks dead until someone finds the toggle. Once a real Pencil shows up,
+    // palm rejection becomes the default.
+    const stored = this.pref('fingerDraw');
+    this.capture.allowFingerDraw = stored === null ? this.hasTouch : !!stored;
     $('toolFinger').classList.toggle('is-on', this.capture.allowFingerDraw);
-    this.stage.style.cursor = 'none';
+    this.syncCursor();
+  }
+
+  explainBlocked(why, e) {
+    const t = now();
+    if (this._blockedAt && t - this._blockedAt < 6000) return;
+    this._blockedAt = t;
+    if (why === 'finger') {
+      this.toast('Fingers pan and pinch · tap the draw-with-finger button in the dock to paint with them');
+    } else if (why === 'busy') {
+      this.toast(e && e.pointerType === 'pen' ? 'The Pencil has priority while another stroke is open' : 'Two fingers navigate the canvas');
+    }
+  }
+
+  /* A real Pencil arriving flips the tablet into palm rejection, once. */
+  learnPencil(type) {
+    if (type !== 'pen' || !this.hasTouch || this.pref('pencilSeen') || !this.capture) return;
+    if (!this._prefs) this._prefs = {};
+    this._prefs.pencilSeen = true;
+    if (this.capture.allowFingerDraw) {
+      this.capture.allowFingerDraw = false;
+      $('toolFinger').classList.remove('is-on');
+      this.toast('Apple Pencil detected · fingers now pan and pinch only');
+      this.persist();
+    }
   }
 
   trackSample(s, list) {
@@ -824,6 +949,7 @@ class Studio {
 
   beginStroke(s) {
     if (!s) return;
+    this.learnPencil(s.type);
     if (this.tool === 'pick') return;
     const b = normalizeBrush(this.brush);
     const layer = this.doc.activeLayer;
@@ -1036,6 +1162,7 @@ class Studio {
             symmetry: this.symmetry,
             hintDone: $('hint').classList.contains('is-gone'),
             fingerDraw: this.capture ? this.capture.allowFingerDraw : false,
+            pencilSeen: !!this.pref('pencilSeen'),
             lightAngle: this.doc ? this.doc.lightAngle : -2.35,
           }));
         } catch (err) {
@@ -1052,15 +1179,13 @@ class Studio {
 
 const studio = new Studio();
 window.pigment = studio;
+
 try {
   studio.boot();
 } catch (err) {
-  studio.bootError = err;
-  console.error(err);
-  const boot = $('boot');
-  if (boot) {
-    boot.classList.remove('is-done');
-    boot.innerHTML = `<div style="max-width:420px;text-align:center;padding:20px">
-      <b>Pigment could not start</b><p style="color:#9098ab;font-size:12px;margin-top:8px">${String(err && err.message ? err.message : err)}</p></div>`;
-  }
+  studio.reportError(err);
 }
+window.addEventListener('error', (e) => {
+  // a late failure (font, storage, a stray API) should still be explained
+  if (!studio.bootError && e && e.message) console.error('[pigment]', e.message);
+});

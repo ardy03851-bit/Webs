@@ -20,10 +20,12 @@
   --cool: #7ac2ff;
   --danger: #ff6b6b;
   --radius: 14px;
-  --top-h: 54px;
-  --rail-w: 128px;
-  --tuner-w: 326px;
-  --dock-h: 66px;
+  --top-h: 52px;
+  --rail-w: 122px;
+  --tuner-w: 318px;
+  --dock-h: 64px;
+  --tile: 104px;
+  --rail-strip: 92px;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
@@ -64,6 +66,44 @@ button { background: none; border: 0; cursor: pointer; }
   color: var(--dim);
   font-weight: 600;
 }
+
+/* ------------------------------------------------------- density profiles
+   app.js writes data-input (touch | mouse) and data-size (tiny | compact |
+   roomy) on <html>. A thumb needs 44px targets; a mouse pointer needs far
+   less, and a small window needs the canvas to keep the lion's share.      */
+
+html[data-input='mouse'] {
+  --top-h: 46px;
+  --rail-w: 98px;
+  --tuner-w: 268px;
+  --dock-h: 54px;
+  --tap: 28px;
+  --tile: 80px;
+  --rail-strip: 74px;
+}
+
+html[data-size='compact'] {
+  --top-h: 48px;
+  --rail-w: 106px;
+  --tuner-w: 292px;
+  --dock-h: 58px;
+  --tile: 92px;
+  --rail-strip: 84px;
+}
+
+html[data-size='tiny'] {
+  --top-h: 44px;
+  --rail-w: 92px;
+  --tuner-w: 250px;
+  --dock-h: 52px;
+  --tap: 34px;
+  --tile: 74px;
+  --rail-strip: 70px;
+}
+
+/* the brand block is the first thing to give up space */
+[data-input='mouse'] .brand-text small,
+[data-size='tiny'] .brand-text small { display: none; }
 
 /* ------------------------------------------------------------------ layout */
 
@@ -122,6 +162,20 @@ button { background: none; border: 0; cursor: pointer; }
   font-size: 12.5px;
 }
 .readout:active { background: var(--panel-3); }
+
+/* icon wrapper: a bare inline <svg> would fall back to 300x150 if the width
+   attribute were ever dropped, so the box is sized here as well */
+.ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.ico svg { display: block; flex: none; }
+/* the safety net is conditional: never override an icon that asked for a size */
+.ico svg:not([width]) { width: 20px; height: 20px; }
 
 .icon-btn {
   width: var(--tap);
@@ -401,6 +455,30 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.06); }
   z-index: 7;
 }
 
+/* the sheet handle: invisible in the desktop column, mandatory when it floats */
+.tuner-grab { display: none; }
+.tuner-grab::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 5px;
+  margin: -2.5px 0 0 -23px;
+  border-radius: 3px;
+  background: var(--line-2);
+}
+
+.tuner-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.g-name {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.g-name::before { content: none; }
+
 .tabs { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); }
 .tab {
   flex: 1;
@@ -595,6 +673,26 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.06); }
   transition: opacity .4s ease;
 }
 .boot.is-done { opacity: 0; pointer-events: none; }
+.boot-error {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + var(--safe-b));
+  transform: translateX(-50%);
+  z-index: 40;
+  display: grid;
+  gap: 4px;
+  max-width: min(420px, 90vw);
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(40, 16, 18, .95);
+  border: 1px solid #6b2a30;
+  color: #ffd9d9;
+  font-size: 12.5px;
+  box-shadow: var(--shadow);
+}
+.boot-error b { font-size: 13px; }
+.boot-error span { color: #ffb4b4; word-break: break-word; }
+.boot-error small { color: #b98b8b; font-size: 10px; letter-spacing: .04em; }
 .boot em { font-style: normal; letter-spacing: .1em; text-transform: uppercase; font-size: 10px; color: var(--dim); }
 .spinner { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -651,14 +749,16 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.06); }
 
 /* ------------------------------------------------------ portrait / compact */
 
-@media (max-width: 1040px) {
-  :root { --rail-w: 106px; --tuner-w: 296px; }
+/* fallback for a browser running the markup without the profile script;
+   html[data-*] above is deliberately more specific */
+@media (max-width: 1040px) and (min-width: 901px) {
+  :root { --rail-w: 104px; --tuner-w: 292px; }
 }
 
 @media (max-width: 900px), (orientation: portrait) and (max-width: 1180px) {
   .app {
     grid-template-columns: 1fr;
-    grid-template-rows: calc(var(--top-h) + var(--safe-t)) 92px minmax(0, 1fr);
+    grid-template-rows: calc(var(--top-h) + var(--safe-t)) var(--rail-strip) minmax(0, 1fr);
     grid-template-areas:
       "top"
       "rail"
@@ -676,29 +776,54 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.06); }
   }
   .rail-label { writing-mode: vertical-rl; text-orientation: mixed; padding: 2px 0 0; align-self: stretch; }
   .rail-list { flex-direction: row; gap: 8px; }
-  .rail-list .tile { width: 96px; flex: none; }
+  .rail-list .tile { width: var(--tile); flex: none; }
+  .rail-list .tile .tile-canvas { height: calc(var(--tile) * .6); }
   .rail-foot { padding: 0; }
-  .rail-save { width: 96px; height: 100%; min-height: 62px; flex-direction: column; }
+  .rail-save { width: var(--tile); height: 100%; min-height: 56px; flex-direction: column; }
   .hint { bottom: calc(var(--dock-h) + 18px); }
   .tuner-wrap {
     position: absolute;
     z-index: 15;
-    top: 0;
+    left: 0;
     right: 0;
     bottom: 0;
-    width: min(340px, 92vw);
-    transform: translateX(102%);
+    top: auto;
+    width: auto;
+    height: min(58vh, 460px);
+    transform: translateY(102%);
     transition: transform .26s cubic-bezier(.3, 1, .4, 1);
-    box-shadow: -20px 0 50px rgba(0, 0, 0, .5);
-    padding-top: calc(var(--top-h) + var(--safe-t));
-    border-left: 1px solid var(--line-2);
+    box-shadow: 0 -18px 44px rgba(0, 0, 0, .55);
+    border-left: 0;
+    border-top: 1px solid var(--line-2);
+    border-radius: 18px 18px 0 0;
     background: rgba(13, 15, 20, .98);
+    padding-top: 0;
   }
   .tuner-wrap.is-open { transform: none; }
-  .hud { top: 8px; right: 8px; transform: scale(.92); transform-origin: top right; }
-  .dock { gap: 7px; padding: 0 9px; height: 62px; }
+  /* the sheet is dismissed by the grab handle, which stays reachable */
+  .tuner-grab {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 100%;
+    height: 24px;
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+  }
+  .hud { top: 8px; right: 8px; transform: scale(.9); transform-origin: top right; }
+  .dock { gap: 7px; padding: 0 9px; height: var(--dock-h); }
   .dock-slider { min-width: 74px; }
   .dock-slider:nth-of-type(4) { display: none; }
+}
+
+@media (max-height: 620px), (max-width: 560px) {
+  .tuner-wrap { height: min(64vh, 420px); }
+  .hint { max-width: 260px; }
+  .hint b { font-size: 12.5px; }
+  .dock-slider:nth-of-type(3) { display: none; }
+  .sheet-card { max-height: 82vh; }
 }
 
 @media (max-width: 700px) {

@@ -133,3 +133,55 @@ test('pointer: non-pen input gets derived pressure so dynamics still work', () =
   assert.ok(last > 0 && last < 1, `derived pressure should be mid-range, got ${last}`);
   assert.ok(calls.move.length >= 10);
 });
+
+test('pointer: a mouse left-drag paints', () => {
+  const { stage, calls } = harness();
+  stage.emit('pointerdown', { pointerId: 1, pointerType: 'mouse', buttons: 1, pressure: 0.5, clientX: 80, clientY: 60, timeStamp: 1 });
+  stage.emit('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, pressure: 0.5, clientX: 120, clientY: 90, timeStamp: 9 });
+  stage.emit('pointerup', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 120, clientY: 90, timeStamp: 14 });
+  assert.equal(calls.begin.length, 1, 'mouse must be able to draw');
+  assert.equal(calls.move.length, 1);
+  assert.equal(calls.end.length, 1);
+});
+
+test('pointer: mouse hover is reported so the tip cursor can follow it', () => {
+  const { stage, calls } = harness();
+  stage.emit('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 44, clientY: 55, timeStamp: 3 });
+  assert.equal(calls.hover.length, 1, 'a plain mouse move must produce a hover sample');
+  assert.equal(calls.hover[0].type, 'mouse');
+});
+
+test('pointer: modified clicks never draw, and say why', () => {
+  const { stage, capture, calls } = harness();
+  const blocks = [];
+  capture.h.onBlocked = (why) => blocks.push(why);
+  stage.emit('pointerdown', { pointerId: 1, pointerType: 'mouse', buttons: 2, clientX: 10, clientY: 10, timeStamp: 1 });
+  stage.emit('pointerup', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 10, clientY: 10, timeStamp: 2 });
+  stage.emit('pointerdown', { pointerId: 1, pointerType: 'mouse', buttons: 1, shiftKey: true, clientX: 10, clientY: 10, timeStamp: 3 });
+  assert.equal(calls.begin.length, 0, 'a modified click is navigation, not paint');
+  assert.deepEqual(blocks, ['modifier'], 'only the modified left-drag needs an explanation');
+});
+
+test('pointer: a blocked finger reports why it did not draw', () => {
+  const { stage, capture, calls } = harness();
+  const blocks = [];
+  capture.h.onBlocked = (why) => blocks.push(why);
+  capture.allowFingerDraw = false;
+  stage.emit('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 20, clientY: 20, timeStamp: 1 });
+  assert.equal(calls.begin.length, 0);
+  assert.deepEqual(blocks, ['finger']);
+  stage.emit('pointerup', { pointerId: 3, pointerType: 'touch', clientX: 20, clientY: 20, timeStamp: 2 });
+});
+
+test('pointer: right-drag pans the canvas instead of painting', () => {
+  const { stage, calls } = harness();
+  stage.emit('pointerdown', { pointerId: 1, pointerType: 'mouse', buttons: 2, clientX: 300, clientY: 200, timeStamp: 1 });
+  stage.emit('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 2, clientX: 340, clientY: 230, timeStamp: 6 });
+  assert.equal(calls.begin.length, 0, 'the right button must never paint');
+  assert.equal(calls.gesture.length, 1, 'it should pan');
+  assert.equal(calls.gesture[0].dx, 40);
+  assert.equal(calls.gesture[0].dy, 30);
+  stage.emit('pointerup', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 340, clientY: 230, timeStamp: 9 });
+  stage.emit('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 400, clientY: 230, timeStamp: 12 });
+  assert.equal(calls.gesture.length, 1, 'panning stops when the button is released');
+});

@@ -87,8 +87,8 @@
     </div>
 
     <div class="hint" id="hint">
-      <b>Pencil draws. Two fingers pan and pinch.</b>
-      <span>Tip tilt flattens the mark · lift while moving for a natural flick · everything in the right panel is live</span>
+      <b id="hintTitle">Pencil draws. Two fingers pan and pinch.</b>
+      <span id="hintBody">Tip tilt flattens the mark · lift while moving for a natural flick · everything in the right panel is live</span>
       <button id="hintClose">Start painting</button>
     </div>
 
@@ -96,6 +96,7 @@
   </main>
 
   <aside class="tuner-wrap" id="tunerWrap">
+    <button class="tuner-grab" id="tunerGrab" aria-label="Hide the tuner panel" title="Hide panel"></button>
     <div class="tabs" role="tablist">
       <button class="tab is-on" data-tab="engine" role="tab">Engine</button>
       <button class="tab" data-tab="surface" role="tab">Paper</button>

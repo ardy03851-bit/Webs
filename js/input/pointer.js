@@ -17,7 +17,7 @@ export class PointerCapture {
    * @param {object} opts
    * @param {HTMLElement} opts.element stage element receiving the events
    * @param {(x:number,y:number)=>{x:number,y:number}} opts.toDoc screen → canvas px
-   * @param {object} opts.handlers {onBegin,onMove,onEnd,onHover,onGesture,onToolTap}
+   * @param {object} opts.handlers {onBegin,onMove,onEnd,onHover,onGesture,onToolTap,onBlocked}
    */
   constructor({ element, toDoc, handlers }) {
     this.el = element;
@@ -26,6 +26,8 @@ export class PointerCapture {
     this.pointers = new Map();
     this.strokePointer = null;
     this.gesture = null;
+    this.panPointer = null;
+    this._panLast = null;
     this.allowFingerDraw = false;
     this.lastPinch = null;
     this.hover = null;
@@ -81,6 +83,10 @@ export class PointerCapture {
   }
 
   forget(e) {
+    if (e.pointerId === this.panPointer) {
+      this.panPointer = null;
+      this._panLast = null;
+    }
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     if (this.gesture && this.touchCount() < 2) this.gesture = null;
@@ -92,6 +98,12 @@ export class PointerCapture {
     if (this.h.onToolTap?.(e)) return;
     // Two fingers on the glass always mean navigate, never draw. A pencil stroke
     // that is already in flight is left alone; a finger stroke is handed over.
+    if (e.pointerType === 'mouse' && (e.buttons === 2 || e.buttons === 4)) {
+      this.panPointer = e.pointerId;
+      this._panLast = { x: e.clientX, y: e.clientY };
+      e.preventDefault();
+      return;
+    }
     if (e.pointerType === 'touch' && this.touchCount() >= 2) {
       this.beginGesture();
       if (this.strokePointer !== null && this.strokePressureless) this.endStroke();
@@ -99,6 +111,11 @@ export class PointerCapture {
       return;
     }
     const stylus = this.isStylus(e);
+    if (!stylus && this.strokePointer === null && this.touchCount() < 2) {
+      const why = e.pointerType === 'touch' && !this.allowFingerDraw ? 'finger'
+        : e.pointerType === 'mouse' ? 'modifier' : 'busy';
+      this.h.onBlocked?.(why, e);
+    }
     if (stylus && this.strokePointer === null) {
       this.strokePointer = e.pointerId;
       this.strokePressureless = e.pointerType !== 'pen';
@@ -111,13 +128,26 @@ export class PointerCapture {
   }
 
   onMove(e) {
+    if (this.panPointer === e.pointerId) {
+      this.h.onGesture?.({
+        scale: 1,
+        dx: e.clientX - this._panLast.x,
+        dy: e.clientY - this._panLast.y,
+        cx: 0,
+        cy: 0,
+      });
+      this._panLast = { x: e.clientX, y: e.clientY };
+      e.preventDefault();
+      return;
+    }
     const prev = this.pointers.get(e.pointerId);
     if (prev) {
       prev.x = e.clientX;
       prev.y = e.clientY;
     }
     if (this.pointers.size === 0 || (!this.strokePointer && !this.gesture)) {
-      if (e.pointerType === 'pen') this.h.onHover?.(this.sample(e), e);
+      // a mouse hover is as useful as a pen hover: the caller draws the live tip
+      if (e.pointerType === 'pen' || e.pointerType === 'mouse') this.h.onHover?.(this.sample(e), e);
       return;
     }
     if (this.gesture && this.touchCount() >= 2) {
@@ -151,6 +181,10 @@ export class PointerCapture {
 
   onUp(e) {
     this.pointers.delete(e.pointerId);
+    if (e.pointerId === this.panPointer) {
+      this.panPointer = null;
+      this._panLast = null;
+    }
     if (this.gesture && this.touchCount() < 2) {
       this.gesture = null;
       this.lastPinch = null;
@@ -171,6 +205,8 @@ export class PointerCapture {
   abortAll() {
     this.pointers.clear();
     this.gesture = null;
+    this.panPointer = null;
+    this._panLast = null;
     if (this.strokePointer !== null) this.endStroke();
   }
 
