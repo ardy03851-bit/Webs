@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Pigment — an iPad drawing studio running a fully custom procedural brush engine: pressure, tilt, azimuth, bristles, wet mixing and impasto relief.">
+<title>Pigment · iPad brush studio</title>
+<link rel="apple-touch-icon" href="icons/touch.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/studio.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0b0d'/%3E%3Cpath d='M6 24c2 0 4-1.6 4-3.7S8.2 17 6.2 17 3 18.6 3 20.6 4.5 24 6 24Z' fill='%23ffbf6b'/%3E%3Cpath d='M9.5 20.5 26 4.9a2.4 2.4 0 0 0-3.4-3.4L6.9 17.6' fill='none' stroke='%23e9ecf3' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="brand-text">
+        <b>Pigment</b>
+        <small>iPad brush engine</small>
+      </span>
+    </div>
+
+    <div class="top-tools">
+      <button class="icon-btn" id="btnUndo" title="Undo (⌘Z)" aria-label="Undo"></button>
+      <button class="icon-btn" id="btnRedo" title="Redo (⇧⌘Z)" aria-label="Redo"></button>
+      <span class="sep"></span>
+      <button class="icon-btn" id="btnZoomOut" title="Zoom out" aria-label="Zoom out"></button>
+      <button class="readout" id="zoomReadout" title="Reset zoom to fit">100%</button>
+      <button class="icon-btn" id="btnZoomIn" title="Zoom in" aria-label="Zoom in"></button>
+      <button class="icon-btn" id="btnFit" title="Fit canvas (0)" aria-label="Fit canvas"></button>
+      <span class="sep"></span>
+      <button class="icon-btn" id="btnMirror" title="Symmetry" aria-label="Symmetry"></button>
+      <button class="icon-btn" id="btnLayers" title="Layers" aria-label="Layers"></button>
+      <button class="icon-btn" id="btnSave" title="Save PNG" aria-label="Save PNG"></button>
+      <button class="icon-btn tuner-toggle" id="btnTuner" title="Brush controls" aria-label="Brush controls"></button>
+    </div>
+  </header>
+
+  <nav class="rail" id="rail" aria-label="Brush library"></nav>
+
+  <main class="stage" id="stage">
+    <canvas id="display"></canvas>
+    <canvas id="overlay"></canvas>
+
+    <div class="hud" id="hud" aria-hidden="true">
+      <div class="hud-row"><span class="hud-k">tip</span><span class="hud-bars">
+        <span class="bar"><i id="barPressure"></i></span>
+        <span class="bar"><i id="barTilt"></i></span>
+        <span class="bar"><i id="barSpeed"></i></span>
+      </span></div>
+      <div class="hud-row"><span class="hud-k">dabs</span><b id="hudDabs">0</b></div>
+      <div class="hud-row"><span class="hud-k">pass</span><b id="hudPass">—</b></div>
+      <div class="hud-row"><span class="hud-k">ms</span><b id="hudMs">0.0</b></div>
+    </div>
+
+    <div class="brush-name" id="brushName">Graphite</div>
+
+    <div class="dock" id="dock">
+      <button class="chip-color" id="colorChip" title="Colour" aria-label="Colour"></button>
+      <label class="dock-slider">
+        <span class="micro">Size</span>
+        <input type="range" id="sizeSlider" min="1" max="220" step="1" value="26">
+        <output id="sizeOut">26</output>
+      </label>
+      <label class="dock-slider">
+        <span class="micro">Opacity</span>
+        <input type="range" id="opacitySlider" min="0.05" max="1" step="0.01" value="1">
+        <output id="opacityOut">100%</output>
+      </label>
+      <label class="dock-slider">
+        <span class="micro">Flow</span>
+        <input type="range" id="flowSlider" min="0.02" max="1" step="0.01" value="0.85">
+        <output id="flowOut">85%</output>
+      </label>
+      <div class="dock-tools">
+        <button class="icon-btn tool is-on" id="toolBrush" title="Brush (B)" aria-label="Brush"></button>
+        <button class="icon-btn tool" id="toolEraser" title="Eraser (E)" aria-label="Eraser"></button>
+        <button class="icon-btn tool" id="toolPick" title="Colour picker (I)" aria-label="Colour picker"></button>
+        <button class="icon-btn" id="toolFinger" title="Draw with a finger instead of the pencil" aria-label="Finger drawing"></button>
+      </div>
+    </div>
+
+    <div class="hint" id="hint">
+      <b>Pencil draws. Two fingers pan and pinch.</b>
+      <span>Tip tilt flattens the mark · lift while moving for a natural flick · everything in the right panel is live</span>
+      <button id="hintClose">Start painting</button>
+    </div>
+
+    <div class="boot" id="boot"><span class="spinner"></span><em>mixing pigments…</em></div>
+  </main>
+
+  <aside class="tuner-wrap" id="tunerWrap">
+    <div class="tabs" role="tablist">
+      <button class="tab is-on" data-tab="engine" role="tab">Engine</button>
+      <button class="tab" data-tab="surface" role="tab">Paper</button>
+      <button class="tab" data-tab="stack" role="tab">Stack</button>
+    </div>
+    <div class="tab-body">
+      <div class="tab-pane is-on" id="paneEngine"></div>
+      <div class="tab-pane" id="paneSurface"></div>
+      <div class="tab-pane" id="paneStack"></div>
+    </div>
+  </aside>
+
+  <div class="sheet" id="sheet" aria-hidden="true">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <span class="panel-title">Colour</span>
+        <button class="icon-btn" id="sheetClose" aria-label="Close colour picker"></button>
+      </div>
+      <div id="colorPicker"></div>
+    </div>
+  </div>
+
+  <div class="sym-sheet" id="symSheet" aria-hidden="true">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <span class="panel-title">Symmetry</span>
+        <button class="icon-btn" id="symClose" aria-label="Close symmetry"></button>
+      </div>
+      <div class="sym-modes" id="symModes"></div>
+      <div class="sym-count" id="symCount"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<noscript><p style="color:#fff;padding:24px;font:16px system-ui">Pigment needs JavaScript and a canvas — please open it in Safari.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# build / cache output
+dist/
+build/
+.next/
+.out/
+.cache/
+*.tsbuildinfo
+
+# test + editor noise
+coverage/
+.nyc_output/
+*.log
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+.Trashes
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# local scratch
+/tmp/
+*.local
