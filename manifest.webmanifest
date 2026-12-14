@@ -1,0 +1,15 @@
+{
+  "name": "Pigment — iPad Brush Studio",
+  "short_name": "Pigment",
+  "description": "A drawing app for iPad running a fully custom procedural brush engine: pressure, tilt, azimuth, bristles, wet mixing and impasto relief.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0a0b0d",
+  "theme_color": "#0a0b0d",
+  "icons": [
+    { "src": "icons/touch.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
