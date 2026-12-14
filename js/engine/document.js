@@ -184,7 +184,13 @@ export class ArtDocument {
    * @param {object} opts {brush, color, symmetry}
    * @returns {StrokeBuilder|null}
    */
-  beginStroke({ brush, color, symmetry = { mode: 'none' } }) {
+  /**
+   * @param {object} opts {brush, color, symmetry, seed}
+   *   `seed` pins the stroke's randomness. Left out, every stroke draws a fresh seed
+   *   from the clock (so no two marks are identical); passing one makes the mark
+   *   exactly reproducible, which is what the tests and any replay need.
+   */
+  beginStroke({ brush, color, symmetry = { mode: 'none' }, seed = 0 }) {
     const b = normalizeBrush(brush);
     const layer = this.activeLayer;
     if (!layer || layer.locked || !layer.visible) return null;
@@ -206,11 +212,13 @@ export class ArtDocument {
     });
     this.painter.setUnderSampler(b.mix > 0 ? this._underSampler(layer) : null);
 
-    const seed = ((hash1(Date.now() & 0xffff, this.history.length + 1) * 1e9) | 0) + 1;
+    const strokeSeed = Number.isFinite(seed) && seed > 0
+      ? (seed | 0) + 1
+      : ((hash1(Date.now() & 0xffff, this.history.length + 1) * 1e9) | 0) + 1;
     const builder = new StrokeBuilder({
       brush: b,
       color,
-      seed,
+      seed: strokeSeed,
       doc: { width: this.width, height: this.height },
       symmetry,
       sink: this.painter,
@@ -221,7 +229,7 @@ export class ArtDocument {
       layer,
       layerIndex: this.layers.indexOf(layer),
       needsUnder,
-      seed,
+      seed: strokeSeed,
       box: null,
     };
     return builder;

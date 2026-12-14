@@ -6,7 +6,7 @@ repo's own code** (`js/engine/`, ~3.7k lines).
 
 ```
 npm start        # serve on :5173 (bind 0.0.0.0 — works from an iPad on the same network)
-npm test         # 59 tests: engine maths, render pipeline, booted app, gesture rules
+npm test         # 82 tests: engine maths, render pipeline, booted app, pointer rules, CSS contract
 npm run bench    # per-brush cost table (headless, software rasteriser)
 ```
 
@@ -51,7 +51,10 @@ one of those drives something separately:
   (a separate low-pass on velocity, which is what actually kills wobble in ink),
   plus optional dead-zone + exponential lag for the "steady stroke" feel.
 - **Jitter** — size, hue, saturation and value wander on a seeded hash per stamp, so
-  a brush is reproducible inside one stroke and varied between strokes.
+  a brush is reproducible inside one stroke and varied between strokes. Passing
+  `seed` to `ArtDocument.beginStroke()` pins that randomness and reproduces a mark
+  byte for byte — which is what makes the render suite deterministic (and what would
+  back a stroke-replay feature).
 - **Flow vs opacity** — flow accumulates *within* a stroke (build-up or clamped),
   opacity is applied *once at commit* by the compositor, which is the only way
   uniform-opacity marks can work while still letting bristle trails overlap.
@@ -170,7 +173,7 @@ tests/                  engine, pipeline, booted-app and pointer suites + a DOM 
 
 ## Tests
 
-`npm test` runs four suites headlessly. There is no browser in the loop:
+`npm test` runs five suites headlessly, and every stroke is seeded from a fixed number, so the suite is deterministic. There is no browser in the loop:
 `tests/fake-canvas.mjs` is a software 2D rasteriser (affine `drawImage`, blend modes,
 `getImageData`, patterns, gradients) and `tests/dom-shim.mjs` builds a DOM from the
 real `index.html`, so a typo'd element id fails a test instead of failing silently.

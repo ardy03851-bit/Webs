@@ -37,6 +37,10 @@ function newTallDoc() {
   return newDoc(320, 40 + rows * 42 + 140);
 }
 
+function pixels(canvas) {
+  return Array.from(canvas._ensure());
+}
+
 function alphaPixels(canvas) {
   const buf = canvas._ensure();
   let n = 0;
@@ -62,8 +66,17 @@ function centroid(canvas) {
   return sw ? { x: sx / sw, y: sy / sw } : null;
 }
 
+let strokeSeed = 1000;
+
 function paint(doc, brush, samples, extra = {}) {
-  const builder = doc.beginStroke({ brush, color: extra.color || COLOR, symmetry: extra.symmetry || { mode: 'none' } });
+  // pin the seed so a scatter/jitter brush cannot make this suite flaky
+  const seed = extra.seed || (strokeSeed += 7);
+  const builder = doc.beginStroke({
+    brush,
+    color: extra.color || COLOR,
+    symmetry: extra.symmetry || { mode: 'none' },
+    seed,
+  });
   assert.ok(builder, `${brush.name}: stroke refused`);
   builder.begin(samples[0]);
   for (let i = 1; i < samples.length; i++) builder.move(samples[i]);
@@ -79,6 +92,16 @@ test('pipeline: every preset paints through the real scratch → commit path', (
     const brush = PRESETS[id];
     const base = 40 + index * 42;
     index++;
+    if (brush.mode === 'eraser') {
+      // Seed comes from the clock, so scatter and jitter differ per run: rather than
+      // hoping this row still holds earlier paint, lay down a solid band to erase.
+      const lctx = layer.ctx;
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.globalAlpha = 1;
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.fillStyle = 'rgba(20, 30, 60, 1)';
+      lctx.fillRect(24, base - 30, 232, 38);
+    }
     const before = alphaPixels(layer.canvas);
     const res = paint(doc, brush, curve({ n: 26, y0: base, y1: base - 26, x1: 250 }));
     assert.ok(res, `${id} returned no commit`);
@@ -90,8 +113,7 @@ test('pipeline: every preset paints through the real scratch → commit path', (
       // a smudge over blank paper has nothing to move — it must still emit dabs
       assert.ok(res.dabs > 0, `${id} emitted no dabs`);
     } else if (brush.mode === 'eraser') {
-      // erasing changes the layer by removing ink, so only require a difference
-      assert.notEqual(after, before, `${id} left no trace at all`);
+      assert.ok(after < before, `${id} removed nothing from a solid band (${before} → ${after})`);
     } else {
       assert.ok(after > before + 5, `${id} produced no pixels on the layer (+${after - before})`);
     }
@@ -227,5 +249,36 @@ test('thumbs: library previews render without touching a browser', () => {
     const canvas = renderThumb(PRESETS[id], { w: 96, h: 56, color: COLOR, bg: '#f5f2ea', field: doc.field, scale: 0.16 });
     assert.ok(canvas.width === 96 && canvas.height === 56);
     assert.ok(alphaPixels(canvas) > 40, `${id} thumb is empty`);
+  }
+});
+
+test('determinism: a pinned seed reproduces a mark byte for byte', () => {
+  const ids = ['graphite', 'charcoal', 'wc-wash', 'airbrush', 'spatter', 'fineliner'];
+  for (const id of ids) {
+    const brush = PRESETS[id];
+    const samples = curve({ n: 22, x1: 260 });
+    const a = newDoc(320, 240);
+    const b = newDoc(320, 240);
+    paint(a, brush, samples, { seed: 4242 });
+    paint(b, brush, samples, { seed: 4242 });
+    assert.deepEqual(
+      pixels(a.activeLayer.canvas),
+      pixels(b.activeLayer.canvas),
+      `${id} should be reproducible from its seed`,
+    );
+    const randoms = ['jitterSize', 'jitterAlpha', 'hueJitter', 'scatter', 'speckle', 'bristles'];
+    const hasRandomness = randoms.some((k) => (brush[k] || 0) > 0);
+    if (hasRandomness) {
+      const c = newDoc(320, 240);
+      paint(c, brush, samples, { seed: 90210 });
+      assert.notDeepEqual(
+        pixels(a.activeLayer.canvas),
+        pixels(c.activeLayer.canvas),
+        `${id} ignores its seed — the randomness would not be reproducible either way`,
+      );
+      c.destroy();
+    }
+    a.destroy();
+    b.destroy();
   }
 });
